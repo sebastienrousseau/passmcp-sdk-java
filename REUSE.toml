@@ -31,3 +31,10 @@ path = [".github/reuse-requirements.txt"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Sebastien Rousseau <sebastian.rousseau@gmail.com>"
 SPDX-License-Identifier = "Apache-2.0"
+
+# Fuzz seed inputs are raw bytes and cannot carry a header.
+[[annotations]]
+path = ["fuzz/corpus/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Sebastien Rousseau <sebastian.rousseau@gmail.com>"
+SPDX-License-Identifier = "Apache-2.0"

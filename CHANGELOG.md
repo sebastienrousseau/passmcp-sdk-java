@@ -21,6 +21,11 @@ release stream with its first signed tag.
 - **Release source archive with SLSA build provenance**: each release attaches
   `passmcp-sdk-java-<version>.tar.gz` and its `.intoto.jsonl` bundle; verify
   with `gh attestation verify <archive> --owner sebastienrousseau`.
+- **Fuzzing with ClusterFuzzLite and Jazzer**: `JsonFuzzer` and
+  `HttpProcessorFuzzer` in `src/fuzz/java` run under ClusterFuzzLite on every
+  pull request, and `make check` replays their seed corpus in `fuzz/corpus`.
+  The dependencies and their approval are recorded in
+  [ADR 0002](docs/adr/0002-fuzzing-and-release-provenance-dependencies.md).
 
 ### Fixed
 
