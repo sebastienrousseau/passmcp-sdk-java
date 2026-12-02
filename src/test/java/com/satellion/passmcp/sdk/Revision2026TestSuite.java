@@ -17,7 +17,8 @@ public final class Revision2026TestSuite {
     public static int runAll() {
         testResultTypeOnEveryResult();
         testResourceReadCacheHints();
-        return 2;
+        testServerInfoOnEveryResultMeta();
+        return 3;
     }
 
     private static void testResultTypeOnEveryResult() {
@@ -40,6 +41,25 @@ public final class Revision2026TestSuite {
         check(res.containsKey("ttlMs") && res.containsKey("cacheScope"), "resources/read carries ttlMs and cacheScope");
         CacheHints hints = CacheHints.fromResult(res);
         check(hints.ttlMs() == 15_000L && "public".equals(hints.cacheScope()), "resources/read SEP-2549 values");
+    }
+
+    private static void testServerInfoOnEveryResultMeta() {
+        McpClient client = McpClient.forServer(catalogServer());
+        Map<String, Map<String, Object>> calls = Map.of(
+                "tools/list", Map.of(),
+                "tools/call", Map.of("name", "status"),
+                "resources/read", Map.of("uri", "mcp://r/1"),
+                "prompts/get", Map.of("name", "p"));
+        for (Map.Entry<String, Map<String, Object>> call : calls.entrySet()) {
+            Map<String, Object> res = client.rpc(call.getKey(), call.getValue());
+            check(res.get("_meta") instanceof Map<?, ?>, call.getKey() + " carries _meta");
+            Map<String, Object> meta = Json.asObject(res.get("_meta"), "_meta");
+            check(meta.get("io.modelcontextprotocol/serverInfo") instanceof Map<?, ?> info
+                    && "rev2026".equals(info.get("name")), call.getKey() + " _meta carries serverInfo");
+        }
+        Map<String, Object> listed = client.rpc("tools/list", Map.of());
+        check(CacheHints.fromMetaMap(Json.asObject(listed.get("_meta"), "_meta")).ttlMs() == 15_000L,
+                "serverInfo merged into, not replacing, list _meta cache hints");
     }
 
     static McpServer catalogServer() {

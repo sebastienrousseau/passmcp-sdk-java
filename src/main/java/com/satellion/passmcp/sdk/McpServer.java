@@ -248,7 +248,7 @@ public final class McpServer {
         }
         try {
             Map<String, Object> result = dispatchMethod(method, params);
-            return RpcEnvelope.resultResponse(id, stateless() ? RpcEnvelope.completeResult(result) : result);
+            return RpcEnvelope.resultResponse(id, stateless() ? RpcEnvelope.completeResult(result, serverInfoMap()) : result);
         } catch (RpcFault fault) {
             Map<String, Object> data = fault.dataJson == null ? null : Json.parseObject(fault.dataJson);
             return RpcEnvelope.errorResponse(id, fault.code, fault.getMessage(), data);

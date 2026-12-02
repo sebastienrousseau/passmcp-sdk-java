@@ -25,11 +25,20 @@ final class RpcEnvelope {
         return Json.stringify(env);
     }
 
-    /** Returns {@code result} led by the {@code 2026-07-28} {@code "resultType": "complete"} field. */
-    static Map<String, Object> completeResult(Map<String, Object> result) {
+    /**
+     * Returns {@code result} led by the {@code 2026-07-28} {@code "resultType": "complete"} field,
+     * with {@code serverInfo} merged into its {@code _meta}.
+     */
+    static Map<String, Object> completeResult(Map<String, Object> result, Map<String, Object> serverInfo) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("resultType", "complete");
         out.putAll(result);
+        Map<String, Object> meta = new LinkedHashMap<>();
+        if (result.get("_meta") instanceof Map<?, ?> existing) {
+            meta.putAll(Json.asObject(existing, "_meta"));
+        }
+        meta.put("io.modelcontextprotocol/serverInfo", serverInfo);
+        out.put("_meta", meta);
         return out;
     }
 
