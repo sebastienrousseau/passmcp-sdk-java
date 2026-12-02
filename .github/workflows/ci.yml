@@ -8,31 +8,40 @@ on:
     branches: ["main", "feat/**"]
   pull_request:
 
-permissions:
-  contents: read
+# Nothing at the top level; each job asks for what it reads.
+permissions: {}
 
 jobs:
   verify:
     name: Build, Test, Lint & REUSE (Java 21)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
 
       - name: Set up Python for REUSE and manifest scripts
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
+      # Every package, its version and its hash come from the committed
+      # lock, so the licence gate cannot change between two runs.
       - name: Install REUSE tool
-        run: pip install reuse
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check \
+            --require-hashes -r .github/reuse-requirements.txt
 
       - name: Run full offline check gates
         run: make check
