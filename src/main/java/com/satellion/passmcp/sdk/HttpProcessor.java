@@ -25,7 +25,8 @@ import java.util.function.Predicate;
  * <p>Enforces {@link OriginGuard} ({@code 403}), optional RFC 9728 Bearer authentication
  * ({@code 401} + {@code WWW-Authenticate}), {@code POST}-only method gating ({@code 405}),
  * {@code 202 Accepted} notifications, {@code 400} parse errors, {@code 2026-07-28} mirrored
- * header agreement ({@code -32020}) and {@code 404} unknown-method mapping, plus optional
+ * header agreement ({@code -32020}), {@code 400} for a request missing its {@code _meta}
+ * ({@code -32602}), and {@code 404} unknown-method mapping, plus optional
  * {@code Mcp-Session-Id} issuance and validation on session-era servers.
  */
 public final class HttpProcessor {
@@ -145,9 +146,12 @@ public final class HttpProcessor {
     }
 
     private HttpResponse dispatchServerJson(HttpRequest request, String method) {
-        String reply = server.handleJson(request.body());
+        String reply = server.handleJson(request.body(), isStatelessRequest(request));
         if (reply.isEmpty()) {
             return new HttpResponse(202, Map.of(), "");
+        }
+        if (RpcEnvelope.isMissingMetaReply(reply)) {
+            return jsonReply(400, reply);
         }
         if (isStatelessRequest(request) && isErrorCode(reply, -32601)) {
             return jsonReply(404, reply);

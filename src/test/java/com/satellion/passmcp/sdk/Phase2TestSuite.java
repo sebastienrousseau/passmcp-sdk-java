@@ -125,7 +125,9 @@ public final class Phase2TestSuite {
         check(mismatch.status() == 400 && mismatch.body().contains("-32020"), "MCP-Method mismatch -> 400 -32020");
 
         HttpProcessor.HttpResponse unknown = proc.handle(new HttpProcessor.HttpRequest(
-                "POST", "/mcp", authHdr, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"sampling/createMessage\"}"));
+                "POST", "/mcp", authHdr, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"sampling/createMessage\","
+                + "\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\","
+                + "\"io.modelcontextprotocol/clientCapabilities\":{}}}}"));
         check(unknown.status() == 404 && unknown.body().contains("-32601"), "stateless -32601 -> 404");
 
         HttpTransport transport = HttpTransport.inMemory(proc)

@@ -21,7 +21,9 @@ public final class Revision2026TestSuite {
         testResourceReadCacheHints();
         testServerInfoOnEveryResultMeta();
         testClientSendsRequestMeta();
-        return 4;
+        testMissingRequestMetaRejected();
+        testMissingRequestMetaOverHttp();
+        return 6;
     }
 
     private static void testResultTypeOnEveryResult() {
@@ -85,6 +87,61 @@ public final class Revision2026TestSuite {
             check(meta.get("io.modelcontextprotocol/clientCapabilities") instanceof Map<?, ?>,
                     "request _meta carries clientCapabilities: " + raw);
         }
+    }
+
+    private static final String PV = "\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"";
+    private static final String CC = "\"io.modelcontextprotocol/clientCapabilities\":{}";
+
+    private static void testMissingRequestMetaRejected() {
+        McpServer srv = catalogServer();
+        expectCode(srv.handleJson(request("tools/list", "{\"_meta\":{" + PV + "}}")), -32602,
+                "_meta without clientCapabilities");
+        expectCode(srv.handleJson(request("tools/list", "{\"_meta\":{" + CC + "}}")), -32602,
+                "_meta without protocolVersion");
+        expectCode(srv.handleJson(request("server/discover", "{}")), -32602, "server/discover without _meta");
+        expectCode(srv.handleJson(request("tools/list", "{\"_meta\":{" + PV + ",\"io.modelcontextprotocol/"
+                + "clientCapabilities\":true}}")), -32602, "clientCapabilities that is not an object");
+        check(isResult(srv.handleJson(request("tools/list", "{\"_meta\":{" + PV + "," + CC + "}}"))),
+                "complete _meta answered");
+        check(isResult(srv.handleJson(request("initialize", "{\"protocolVersion\":\"2025-11-25\"}"))),
+                "handshake-era initialize still answered");
+        check(isResult(srv.handleJson(request("tools/list", "{}"))), "handshake-era request without _meta answered");
+        McpServer legacy = new McpServer("legacy", "0.0.11", McpServer.REVISION_2025_11_25);
+        legacy.registerTool(Tool.readOnly("t", "tool"), args -> "ok");
+        check(isResult(legacy.handleJson(request("tools/list", "{\"_meta\":{" + PV + "}}"))),
+                "older-revision server does not apply the 2026-07-28 rule");
+    }
+
+    private static void testMissingRequestMetaOverHttp() {
+        McpServer srv = catalogServer();
+        HttpProcessor proc = new HttpProcessor(srv);
+        Map<String, String> modern = Map.of("MCP-Protocol-Version", "2026-07-28", "MCP-Method", "tools/list");
+        HttpProcessor.HttpResponse partial = proc.handle(new HttpProcessor.HttpRequest(
+                "POST", "/mcp", modern, request("tools/list", "{\"_meta\":{" + PV + "}}")));
+        check(partial.status() == 400, "HTTP 400 for missing clientCapabilities (got " + partial.status() + ")");
+        expectCode(partial.body(), -32602, "HTTP body -32602 for missing clientCapabilities");
+        HttpProcessor.HttpResponse bare = proc.handle(new HttpProcessor.HttpRequest(
+                "POST", "/mcp", modern, request("tools/list", "{}")));
+        check(bare.status() == 400, "HTTP 400 for a 2026-07-28 request with no _meta (got " + bare.status() + ")");
+        HttpProcessor.HttpResponse older = proc.handle(new HttpProcessor.HttpRequest(
+                "POST", "/mcp", Map.of("MCP-Protocol-Version", "2025-11-25"), request("tools/list", "{}")));
+        check(older.status() == 200 && isResult(older.body()), "2025-11-25 request without _meta answered");
+        McpServer.HttpReply simple = srv.handleHttp(null, request("server/discover", "{}"));
+        check(simple.status() == 400, "handleHttp 400 for server/discover with no _meta (got " + simple.status() + ")");
+    }
+
+    private static String request(String method, String paramsJson) {
+        return "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"" + method + "\",\"params\":" + paramsJson + "}";
+    }
+
+    private static boolean isResult(String reply) {
+        return Json.parseObject(reply).get("result") instanceof Map<?, ?>;
+    }
+
+    private static void expectCode(String reply, int code, String label) {
+        Object err = Json.parseObject(reply).get("error");
+        check(err instanceof Map<?, ?> e && e.get("code") instanceof Number n && n.intValue() == code,
+                label + ": want error " + code + ", got " + reply);
     }
 
     static McpServer catalogServer() {

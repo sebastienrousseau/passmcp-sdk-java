@@ -216,11 +216,22 @@ public final class McpServer {
             return new HttpReply(403, "");
         }
         String response = handleJson(rawJson);
-        return response.isEmpty() ? new HttpReply(202, "") : new HttpReply(200, response);
+        if (response.isEmpty()) {
+            return new HttpReply(202, "");
+        }
+        return new HttpReply(RpcEnvelope.isMissingMetaReply(response) ? 400 : 200, response);
     }
 
     /** Dispatches a single JSON-RPC 2.0 request or notification string. */
     public String handleJson(String raw) {
+        return handleJson(raw, false);
+    }
+
+    /**
+     * Dispatches a request; {@code statelessTransport} marks one the transport already knows is
+     * {@code 2026-07-28} (for example from its {@code MCP-Protocol-Version} header).
+     */
+    String handleJson(String raw, boolean statelessTransport) {
         Object parsed;
         try {
             parsed = Json.parse(raw);
@@ -230,10 +241,10 @@ public final class McpServer {
         if (!(parsed instanceof Map<?, ?>)) {
             return RpcEnvelope.errorResponse(null, -32600, "Invalid Request: expected JSON object", null);
         }
-        return handleEnvelope(Json.asObject(parsed, "request"));
+        return handleEnvelope(Json.asObject(parsed, "request"), statelessTransport);
     }
 
-    private String handleEnvelope(Map<String, Object> req) {
+    private String handleEnvelope(Map<String, Object> req, boolean statelessTransport) {
         Object id = RpcEnvelope.sanitizeId(req.get("id"));
         String method = validRpcMethod(req);
         if (method == null) {
@@ -245,6 +256,10 @@ public final class McpServer {
         Map<String, Object> params = extractParams(req.get("params"));
         if (params == null) {
             return RpcEnvelope.errorResponse(id, -32602, "Invalid params: expected JSON object", null);
+        }
+        if (stateless() && RpcEnvelope.requiresRequestMeta(method, params, statelessTransport)
+                && !RpcEnvelope.hasRequestMeta(params)) {
+            return RpcEnvelope.errorResponse(id, -32602, RpcEnvelope.MISSING_META_MESSAGE, null);
         }
         try {
             Map<String, Object> result = dispatchMethod(method, params);
