@@ -54,9 +54,9 @@ public final class Phase2TestSuite {
         try (StdioTransport pipe = StdioTransport.inMemory(srv)) {
             McpClient client = new McpClient(pipe);
             Map<String, Object> init = client.initialize();
-            check("2026-07-28".equals(init.get("protocolVersion")), "stdio in-memory initialize");
+            check("2025-11-25".equals(init.get("protocolVersion")), "initialize negotiates a handshake revision");
             Map<String, Object> disc = client.discover();
-            check("discover".equals(disc.get("resultType")), "discover resultType");
+            check("complete".equals(disc.get("resultType")), "discover resultType");
             Map<String, Object> meta = Json.asObject(disc.get("_meta"), "_meta");
             Map<String, Object> info = Json.asObject(meta.get("io.modelcontextprotocol/serverInfo"), "serverInfo");
             check("demo".equals(info.get("name")), "discover _meta serverInfo");
@@ -81,7 +81,7 @@ public final class Phase2TestSuite {
                     List.of(javaBin, "-cp", "target/classes:target/example-classes", "StdioServerExample"))) {
                 McpClient client = new McpClient(ex);
                 Map<String, Object> disc = client.discover();
-                check("discover".equals(disc.get("resultType")), "StdioServerExample discover");
+                check("complete".equals(disc.get("resultType")), "StdioServerExample discover");
                 String out = client.callTool("inspect_target", Map.of("endpoint", "https://example.com/mcp"));
                 check(out.contains("https://example.com/mcp"), "StdioServerExample inspect_target");
             }
@@ -112,8 +112,11 @@ public final class Phase2TestSuite {
         HttpProcessor.HttpResponse badJson = proc.handle(new HttpProcessor.HttpRequest("POST", "/mcp", authHdr, "{bad"));
         check(badJson.status() == 400 && badJson.body().contains("-32700"), "malformed JSON -> 400 -32700");
 
+        Map<String, String> modernHdr = Map.of(
+                "Authorization", "Bearer secret-tok",
+                "MCP-Protocol-Version", "2026-07-28");
         HttpProcessor.HttpResponse note = proc.handle(new HttpProcessor.HttpRequest(
-                "POST", "/mcp", authHdr, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"));
+                "POST", "/mcp", modernHdr, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"));
         check(note.status() == 202 && note.body().isEmpty(), "notification -> 202 empty body");
 
         Map<String, String> mismatchHdr = Map.of(
@@ -125,7 +128,9 @@ public final class Phase2TestSuite {
         check(mismatch.status() == 400 && mismatch.body().contains("-32020"), "MCP-Method mismatch -> 400 -32020");
 
         HttpProcessor.HttpResponse unknown = proc.handle(new HttpProcessor.HttpRequest(
-                "POST", "/mcp", authHdr, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"sampling/createMessage\"}"));
+                "POST", "/mcp", modernHdr, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"sampling/createMessage\","
+                + "\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\","
+                + "\"io.modelcontextprotocol/clientCapabilities\":{}}}}"));
         check(unknown.status() == 404 && unknown.body().contains("-32601"), "stateless -32601 -> 404");
 
         HttpTransport transport = HttpTransport.inMemory(proc)

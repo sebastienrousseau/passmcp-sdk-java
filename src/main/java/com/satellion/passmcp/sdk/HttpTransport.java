@@ -33,6 +33,7 @@ public final class HttpTransport implements Function<String, String> {
     private String origin;
     private String sessionId;
     private boolean statelessHeaders = true;
+    private String handshakeVersion;
 
     /** Creates an HTTP transport using {@code exchange} targeting {@code path}. */
     public HttpTransport(String path, Exchange exchange) {
@@ -80,6 +81,11 @@ public final class HttpTransport implements Function<String, String> {
         return this;
     }
 
+    /** @return the revision {@code initialize} negotiated, or {@code null} before a handshake */
+    public String handshakeVersion() {
+        return handshakeVersion;
+    }
+
     /** @return current {@code Mcp-Session-Id} tracked from {@code initialize}, or {@code null} */
     public String sessionId() {
         return sessionId;
@@ -95,6 +101,7 @@ public final class HttpTransport implements Function<String, String> {
         } catch (IOException ex) {
             throw new UncheckedIOException("Streamable HTTP request failed", ex);
         }
+        recordHandshake(rawJson, resp);
         String issuedSession = resp.header("Mcp-Session-Id");
         if (issuedSession != null && !issuedSession.isEmpty()) {
             this.sessionId = issuedSession;
@@ -115,21 +122,61 @@ public final class HttpTransport implements Function<String, String> {
         if (sessionId != null && !sessionId.isEmpty()) {
             headers.put("Mcp-Session-Id", sessionId);
         }
-        if (statelessHeaders) {
-            populateMirroredHeaders(headers, rawJson);
+        Map<String, Object> env = parseEnvelope(rawJson);
+        String version = protocolVersionFor(env);
+        if (version != null) {
+            headers.put("MCP-Protocol-Version", version);
+        }
+        if (statelessHeaders && env != null && McpServer.REVISION_2026_07_28.equals(version)) {
+            putIfNonEmpty(headers, "MCP-Method", env.get("method"));
+            putIfNonEmpty(headers, "MCP-Name", extractTargetName(env.get("params")));
         }
         return headers;
     }
 
-    private static void populateMirroredHeaders(Map<String, String> headers, String rawJson) {
-        headers.put("MCP-Protocol-Version", McpServer.REVISION_2026_07_28);
-        try {
-            Map<String, Object> env = Json.parseObject(rawJson);
-            putIfNonEmpty(headers, "MCP-Method", env.get("method"));
-            putIfNonEmpty(headers, "MCP-Name", extractTargetName(env.get("params")));
-        } catch (IllegalArgumentException ignored) {
-            // Leave mirrored method unset when caller sends raw non-object test frame.
+    /**
+     * The {@code MCP-Protocol-Version} for a request: none on {@code initialize}, which opens the
+     * handshake; the body's {@code _meta} version when it names one; after a handshake the
+     * revision {@code initialize} negotiated; otherwise {@code 2026-07-28} unless disabled.
+     */
+    private String protocolVersionFor(Map<String, Object> env) {
+        if (env != null && "initialize".equals(env.get("method"))) {
+            return null;
         }
+        String metaVersion = env == null ? null : metaProtocolVersion(env.get("params"));
+        if (metaVersion != null) {
+            return metaVersion;
+        }
+        if (handshakeVersion != null) {
+            return handshakeVersion;
+        }
+        return statelessHeaders ? McpServer.REVISION_2026_07_28 : null;
+    }
+
+    /** Remembers the revision a successful {@code initialize} negotiated. */
+    private void recordHandshake(String rawJson, HttpProcessor.HttpResponse resp) {
+        Map<String, Object> env = parseEnvelope(rawJson);
+        if (resp.status() != 200 || env == null || !"initialize".equals(env.get("method"))) {
+            return;
+        }
+        Map<String, Object> reply = parseEnvelope(resp.body());
+        if (reply != null && reply.get("result") instanceof Map<?, ?> result
+                && result.get("protocolVersion") instanceof String v && !v.isEmpty()) {
+            handshakeVersion = v;
+        }
+    }
+
+    private static Map<String, Object> parseEnvelope(String raw) {
+        try {
+            return Json.parseObject(raw);
+        } catch (IllegalArgumentException notAnObject) {
+            return null;
+        }
+    }
+
+    private static String metaProtocolVersion(Object rawParams) {
+        return rawParams instanceof Map<?, ?> params && params.get("_meta") instanceof Map<?, ?> meta
+                && meta.get("io.modelcontextprotocol/protocolVersion") instanceof String v ? v : null;
     }
 
     private static void putIfNonEmpty(Map<String, String> headers, String header, Object candidate) {

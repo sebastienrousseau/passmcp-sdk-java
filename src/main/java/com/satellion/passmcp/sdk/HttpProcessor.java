@@ -25,7 +25,9 @@ import java.util.function.Predicate;
  * <p>Enforces {@link OriginGuard} ({@code 403}), optional RFC 9728 Bearer authentication
  * ({@code 401} + {@code WWW-Authenticate}), {@code POST}-only method gating ({@code 405}),
  * {@code 202 Accepted} notifications, {@code 400} parse errors, {@code 2026-07-28} mirrored
- * header agreement ({@code -32020}) and {@code 404} unknown-method mapping, plus optional
+ * header agreement ({@code -32020}), {@code MCP-Protocol-Version} validation ({@code 400} with
+ * {@code -32020} when missing or mismatched, {@code -32022} when unsupported), {@code 400} for a
+ * request missing its {@code _meta} ({@code -32602}), and {@code 404} unknown-method mapping, plus optional
  * {@code Mcp-Session-Id} issuance and validation on session-era servers.
  */
 public final class HttpProcessor {
@@ -134,6 +136,10 @@ public final class HttpProcessor {
         }
         Object id = extractJsonRpcId(env.get("id"));
         String method = env.get("method") instanceof String m ? m : "";
+        HttpResponse badVersion = checkVersionHeader(request, env, id, method);
+        if (badVersion != null) {
+            return badVersion;
+        }
         HttpResponse mismatch = checkMirroredHeaders(request, env, id, method);
         if (mismatch != null) {
             return mismatch;
@@ -145,9 +151,12 @@ public final class HttpProcessor {
     }
 
     private HttpResponse dispatchServerJson(HttpRequest request, String method) {
-        String reply = server.handleJson(request.body());
+        String reply = server.handleJson(request.body(), isStatelessRequest(request));
         if (reply.isEmpty()) {
             return new HttpResponse(202, Map.of(), "");
+        }
+        if (RpcEnvelope.isRefusalReply(reply)) {
+            return jsonReply(400, reply);
         }
         if (isStatelessRequest(request) && isErrorCode(reply, -32601)) {
             return jsonReply(404, reply);
@@ -197,6 +206,36 @@ public final class HttpProcessor {
             }
         }
         return null;
+    }
+
+    /**
+     * The {@code MCP-Protocol-Version} rules: an unsupported value gets {@code 400} and
+     * {@code -32022}; on a {@code 2026-07-28} server a missing header (other than on the
+     * {@code initialize} that opens the handshake era) or one that disagrees with the body's
+     * {@code _meta} protocol version gets {@code 400} and {@code -32020}.
+     */
+    private HttpResponse checkVersionHeader(HttpRequest request, Map<String, Object> env, Object id, String method) {
+        String ver = request.header("MCP-Protocol-Version");
+        boolean modern = McpServer.REVISION_2026_07_28.equals(server.revision());
+        if (ver == null) {
+            return modern && !"initialize".equals(method)
+                    ? jsonReply(400, rpcErrorJson(id, -32020, "HeaderMismatch: required header MCP-Protocol-Version is missing"))
+                    : null;
+        }
+        if (!McpServer.isSupportedRevision(ver)) {
+            return jsonReply(400, RpcEnvelope.unsupportedVersion(id, ver, McpServer.supportedRevisions()));
+        }
+        String bodyVer = bodyProtocolVersion(env);
+        if (modern && bodyVer != null && !bodyVer.equals(ver)) {
+            return jsonReply(400, rpcErrorJson(id, -32020,
+                    "HeaderMismatch: MCP-Protocol-Version '" + ver + "' disagrees with _meta protocolVersion '" + bodyVer + "'"));
+        }
+        return null;
+    }
+
+    private static String bodyProtocolVersion(Map<String, Object> env) {
+        return env.get("params") instanceof Map<?, ?> p
+                ? RpcEnvelope.metaProtocolVersion(Json.asObject(p, "params")) : null;
     }
 
     private HttpResponse finalizeOk(String method, String reply) {

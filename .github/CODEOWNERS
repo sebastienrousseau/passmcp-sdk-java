@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Sebastien Rousseau <sebastian.rousseau@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Every file in this repository is owned by the maintainer named in
+# GOVERNANCE.md. Making that explicit to GitHub routes review requests
+# automatically, and lets branch protection require an owner's review once
+# a second maintainer exists. Add finer-grained lines above this one then.
+*       @sebastienrousseau

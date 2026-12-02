@@ -221,7 +221,7 @@ public final class McpClient {
         req.put("jsonrpc", "2.0");
         req.put("id", Long.valueOf(id));
         req.put("method", method);
-        req.put("params", params == null ? Map.of() : params);
+        req.put("params", withRequestMeta(method, params == null ? Map.of() : params));
         String rawResp = transport.apply(Json.stringify(req));
         Map<String, Object> resp = Json.parseObject(rawResp);
         if (resp.containsKey("error") && resp.get("error") != null) {
@@ -234,6 +234,27 @@ public final class McpClient {
             throw new RpcException(code, msg == null ? "RPC error" : msg, data);
         }
         return Json.asObject(resp.get("result"), "result");
+    }
+
+    /**
+     * Adds the {@code 2026-07-28} request {@code _meta} (protocol version and client capabilities)
+     * that a stateless server requires on every request, and on {@code server/discover}, which only
+     * {@code 2026-07-28} defines, even after a handshake; caller-supplied {@code _meta} keys win.
+     */
+    private Map<String, Object> withRequestMeta(String method, Map<String, Object> params) {
+        boolean discover = "server/discover".equals(method);
+        if (!discover && (!McpServer.REVISION_2026_07_28.equals(negotiatedRevision) || "initialize".equals(method))) {
+            return params;
+        }
+        Map<String, Object> meta = new LinkedHashMap<>();
+        if (params.get("_meta") instanceof Map<?, ?> existing) {
+            meta.putAll(Json.asObject(existing, "_meta"));
+        }
+        meta.putIfAbsent("io.modelcontextprotocol/protocolVersion", McpServer.REVISION_2026_07_28);
+        meta.putIfAbsent("io.modelcontextprotocol/clientCapabilities", Map.of());
+        Map<String, Object> out = new LinkedHashMap<>(params);
+        out.put("_meta", meta);
+        return out;
     }
 
     private void notify(String method) {
