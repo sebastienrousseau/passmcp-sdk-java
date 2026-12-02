@@ -134,7 +134,7 @@ public final class McpClient {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("protocolVersion", McpServer.REVISION_2026_07_28);
         params.put("capabilities", Map.of());
-        params.put("clientInfo", Map.of("name", "passmcp-sdk-java", "version", "0.0.10"));
+        params.put("clientInfo", Map.of("name", "passmcp-sdk-java", "version", "0.0.11"));
         Map<String, Object> res = rpc("initialize", params);
         String rev = Json.optString(res, "protocolVersion");
         if (rev != null && !rev.isEmpty()) {

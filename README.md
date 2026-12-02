@@ -39,7 +39,7 @@
 ## Install
 
 ```sh
-mvn dependency:get -Dartifact=com.satellion:passmcp-sdk:0.0.10
+mvn dependency:get -Dartifact=com.satellion:passmcp-sdk:0.0.11
 ```
 
 ---
@@ -63,7 +63,7 @@ import com.satellion.passmcp.sdk.Tool;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-var srv = new McpServer("billing", "0.0.10");
+var srv = new McpServer("billing", "0.0.11");
 srv.registerTool(Tool.readOnly("health", "Read-only health probe"), args -> "ok");
 
 var st = AttestationVerifier.parse(Files.readString(Path.of("testdata/statement.json")));
@@ -76,7 +76,7 @@ if (!st.covers("http", "https://mcp.example.com/mcp")) {
 
 ## The passmcp-sdk-java ecosystem
 
-Every component is released at **0.0.10** and moves in lockstep: one version across the family, released together ([docs/ecosystem.md](https://github.com/sebastienrousseau/passmcp/blob/main/docs/ecosystem.md)).
+Every component is released at **0.0.11** and moves in lockstep: one version across the family, released together ([docs/ecosystem.md](https://github.com/sebastienrousseau/passmcp/blob/main/docs/ecosystem.md)).
 
 | Component | Purpose | Use case |
 | :--- | :--- | :--- |
