@@ -6,4 +6,4 @@
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-sdk-architecture-and-conformance-contract.md) | Initial Java SDK architecture, capability-gated dispatch, and offline attestation verification | Accepted |
-| [0002](0002-fuzzing-and-release-provenance-dependencies.md) | Fuzzing (ClusterFuzzLite, Jazzer) and release provenance dependencies | Accepted |
+| [0002](0002-fuzzing-and-release-provenance-dependencies.md) | Fuzzing (ClusterFuzzLite, Jazzer), release provenance and Maven Central dependencies | Accepted |

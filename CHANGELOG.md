@@ -26,6 +26,12 @@ release stream with its first signed tag.
   pull request, and `make check` replays their seed corpus in `fuzz/corpus`.
   The dependencies and their approval are recorded in
   [ADR 0002](docs/adr/0002-fuzzing-and-release-provenance-dependencies.md).
+- **Maven Central publication**: a pushed `v*` tag now also publishes
+  `com.satellion:passmcp-sdk` (jar, sources and javadoc, each GPG-signed)
+  through the Central Portal, from a `release` Maven profile that normal
+  builds never activate. `scripts/verify-release-versions.sh` refuses a tag
+  that differs from the `pom.xml` version. The plugins are recorded in
+  ADR 0002.
 
 ### Fixed
 

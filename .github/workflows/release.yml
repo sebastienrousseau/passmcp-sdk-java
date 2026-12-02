@@ -3,7 +3,9 @@
 
 # A release is the source archive, its SHA-256 in the notes, and SLSA build
 # provenance for the archive attached as an .intoto.jsonl bundle. Verify
-# with `gh attestation verify <archive> --owner sebastienrousseau`.
+# with `gh attestation verify <archive> --owner sebastienrousseau`. After
+# the GitHub release, a tag push publishes com.satellion:passmcp-sdk to
+# Maven Central (signed jar, sources and javadoc); a dry run never does.
 name: Release
 
 on:
@@ -119,3 +121,45 @@ jobs:
           set -euo pipefail
           gh release create "${TAG}" --title "passmcp-sdk-java ${TAG#v}" \
             --notes-file notes.md --verify-tag "${RUNNER_TEMP}"/dist/*
+
+  # Maven Central, through the Central Portal. Only on a pushed v* tag that
+  # the release job verified: never on workflow_dispatch, never on a pull
+  # request (this workflow has no pull_request trigger). No dependency
+  # cache, so nothing a branch build wrote can reach the published jar.
+  maven-central:
+    name: Publish to Maven Central
+    needs: release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          show-progress: false
+
+      # Writes the `central` server and imports the signing key; the
+      # values are names of environment variables set on the deploy step.
+      - name: Set up JDK 21 with Central credentials and the signing key
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_TOKEN
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+
+      - name: Verify the tag names the POM version
+        run: scripts/verify-release-versions.sh "${GITHUB_REF_NAME}"
+
+      - name: Deploy
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: mvn -B -P release deploy
