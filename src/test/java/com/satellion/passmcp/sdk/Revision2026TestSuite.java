@@ -3,6 +3,8 @@
 
 package com.satellion.passmcp.sdk;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -18,7 +20,8 @@ public final class Revision2026TestSuite {
         testResultTypeOnEveryResult();
         testResourceReadCacheHints();
         testServerInfoOnEveryResultMeta();
-        return 3;
+        testClientSendsRequestMeta();
+        return 4;
     }
 
     private static void testResultTypeOnEveryResult() {
@@ -60,6 +63,28 @@ public final class Revision2026TestSuite {
         Map<String, Object> listed = client.rpc("tools/list", Map.of());
         check(CacheHints.fromMetaMap(Json.asObject(listed.get("_meta"), "_meta")).ttlMs() == 15_000L,
                 "serverInfo merged into, not replacing, list _meta cache hints");
+    }
+
+    private static void testClientSendsRequestMeta() {
+        McpServer srv = catalogServer();
+        List<String> sent = new ArrayList<>();
+        McpClient client = new McpClient(raw -> {
+            sent.add(raw);
+            return srv.handleJson(raw);
+        });
+        client.discover();
+        client.callTool("status", Map.of());
+        client.readResource("mcp://r/1");
+        check(sent.size() == 3, "discover, tools/call, resources/read sent");
+        for (String raw : sent) {
+            Map<String, Object> params = Json.asObject(Json.parseObject(raw).get("params"), "params");
+            check(params.get("_meta") instanceof Map<?, ?>, "request carries params._meta: " + raw);
+            Map<String, Object> meta = Json.asObject(params.get("_meta"), "_meta");
+            check("2026-07-28".equals(meta.get("io.modelcontextprotocol/protocolVersion")),
+                    "request _meta carries protocolVersion: " + raw);
+            check(meta.get("io.modelcontextprotocol/clientCapabilities") instanceof Map<?, ?>,
+                    "request _meta carries clientCapabilities: " + raw);
+        }
     }
 
     static McpServer catalogServer() {
