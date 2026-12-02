@@ -54,7 +54,7 @@ public final class Phase2TestSuite {
         try (StdioTransport pipe = StdioTransport.inMemory(srv)) {
             McpClient client = new McpClient(pipe);
             Map<String, Object> init = client.initialize();
-            check("2026-07-28".equals(init.get("protocolVersion")), "stdio in-memory initialize");
+            check("2025-11-25".equals(init.get("protocolVersion")), "initialize negotiates a handshake revision");
             Map<String, Object> disc = client.discover();
             check("complete".equals(disc.get("resultType")), "discover resultType");
             Map<String, Object> meta = Json.asObject(disc.get("_meta"), "_meta");

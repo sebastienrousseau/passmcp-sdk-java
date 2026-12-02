@@ -26,7 +26,8 @@ public final class Revision2026TestSuite {
         testBareRequestNeedsInitializeOnPipe();
         testUnsupportedMetaVersionRejected();
         testProtocolVersionHeaderValidated();
-        return 9;
+        testHandshakeResultsCarryNoModernFields();
+        return 10;
     }
 
     private static void testResultTypeOnEveryResult() {
@@ -170,6 +171,36 @@ public final class Revision2026TestSuite {
         HttpProcessor.HttpResponse oldBogus = post(new HttpProcessor(legacy),
                 Map.of("MCP-Protocol-Version", "1999-01-01"), request("ping", "{}"));
         check(oldBogus.status() == 400, "handshake server rejects an unsupported header (got " + oldBogus.status() + ")");
+    }
+
+    private static void testHandshakeResultsCarryNoModernFields() {
+        McpServer srv = catalogServer();
+        Map<String, Object> init = result(srv.handleJson(request("initialize", "{\"protocolVersion\":\"2025-06-18\"}")));
+        check("2025-06-18".equals(init.get("protocolVersion")), "initialize negotiates the requested older revision");
+        assertHandshakeShape(init, "initialize");
+        Map<String, Object> asked2026 = result(catalogServer().handleJson(
+                request("initialize", "{\"protocolVersion\":\"2026-07-28\"}")));
+        check("2025-11-25".equals(asked2026.get("protocolVersion")),
+                "initialize asking for 2026-07-28 negotiates the newest handshake revision, got " + asked2026);
+        for (String method : List.of("tools/list", "resources/list", "prompts/list")) {
+            assertHandshakeShape(result(srv.handleJson(request(method, "{}"))), method);
+        }
+        assertHandshakeShape(result(srv.handleJson(request("resources/read", "{\"uri\":\"mcp://r/1\"}"))), "resources/read");
+        expectCode(srv.handleJson(request("resources/read", "{\"uri\":\"mcp://missing\"}")), -32002,
+                "handshake-era missing resource");
+        Map<String, Object> modern = result(srv.handleJson(request("tools/list", "{\"_meta\":{" + PV + "," + CC + "}}")));
+        check("complete".equals(modern.get("resultType")), "a 2026-07-28 request after initialize is still stateless");
+    }
+
+    private static Map<String, Object> result(String reply) {
+        Object res = Json.parseObject(reply).get("result");
+        check(res instanceof Map<?, ?>, "want a result, got " + reply);
+        return Json.asObject(res, "result");
+    }
+
+    private static void assertHandshakeShape(Map<String, Object> res, String label) {
+        check(!res.containsKey("resultType") && !res.containsKey("_meta") && !res.containsKey("ttlMs")
+                && !res.containsKey("cacheScope"), label + ": handshake-era result has no 2026-07-28 fields, got " + res);
     }
 
     private static HttpProcessor.HttpResponse post(HttpProcessor proc, Map<String, String> headers, String body) {

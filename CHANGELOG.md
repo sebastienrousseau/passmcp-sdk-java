@@ -45,6 +45,12 @@ release stream with its first signed tag.
   missing header (except on `initialize`) or one that disagrees with the
   body's `_meta` protocol version with `400` and `HeaderMismatch` (`-32020`).
   A `_meta` naming an unsupported revision gets `-32022` on every transport.
+- **Handshake-era results carry no `2026-07-28` fields**: on a dual-era server,
+  `initialize` and the bare requests after it no longer get `resultType`,
+  `_meta` server info or SEP-2549 cache hints, a missing resource is `-32002`
+  again, and `initialize` negotiates the client's requested handshake revision
+  (or `2025-11-25`) instead of answering `2026-07-28`. `McpClient.discover()`
+  sends the `2026-07-28` `_meta` even after a handshake.
 - **`McpClient` sends the required request `_meta`** on `2026-07-28`, so it is
   accepted by conforming servers, including this SDK's.
 - **`resultType` is `"complete"` on every `2026-07-28` result**. `server/discover`

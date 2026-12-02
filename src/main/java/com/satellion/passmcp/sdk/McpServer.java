@@ -271,13 +271,16 @@ public final class McpServer {
             return RpcEnvelope.errorResponse(id, -32602, "Invalid params: expected JSON object", null);
         }
         String refusal = stateless() ? RpcEnvelope.statelessRefusal(id, method, params, bareIsModern(framing)) : null;
-        if (refusal != null) {
-            return refusal;
-        }
+        return refusal != null ? refusal : respond(id, method, params, framing);
+    }
+
+    /** Answers a request; handshake-era ones get none of the {@code 2026-07-28} result fields. */
+    private String respond(Object id, String method, Map<String, Object> params, Framing framing) {
+        boolean modern = stateless() && RpcEnvelope.requiresRequestMeta(method, params, bareIsModern(framing));
         try {
-            Map<String, Object> result = dispatchMethod(method, params);
+            Map<String, Object> result = dispatchMethod(method, params, modern);
             handshakeOpened |= framing == Framing.PIPE && "initialize".equals(method);
-            return RpcEnvelope.resultResponse(id, stateless() ? RpcEnvelope.completeResult(result, serverInfoMap()) : result);
+            return RpcEnvelope.resultResponse(id, modern ? RpcEnvelope.completeResult(result, serverInfoMap()) : result);
         } catch (RpcFault fault) {
             Map<String, Object> data = fault.dataJson == null ? null : Json.parseObject(fault.dataJson);
             return RpcEnvelope.errorResponse(id, fault.code, fault.getMessage(), data);
@@ -292,37 +295,44 @@ public final class McpServer {
         return REVISION_2026_07_28.equals(revision);
     }
 
-    private Map<String, Object> dispatchMethod(String method, Map<String, Object> params) throws RpcFault {
+    private Map<String, Object> dispatchMethod(String method, Map<String, Object> params, boolean modern) throws RpcFault {
         return switch (method) {
-            case "initialize" -> handleInitialize();
+            case "initialize" -> handleInitialize(params);
             case "ping" -> Map.of();
             case "server/discover" -> handleDiscover();
             case "tools/call" -> handleToolsCall(params);
-            case "resources/read" -> handleResourcesRead(params);
+            case "resources/read" -> handleResourcesRead(params, modern);
             case "prompts/get" -> handlePromptsGet(params);
-            default -> dispatchListMethod(method);
+            default -> dispatchListMethod(method, modern);
         };
     }
 
-    private Map<String, Object> dispatchListMethod(String method) throws RpcFault {
+    private Map<String, Object> dispatchListMethod(String method, boolean modern) throws RpcFault {
         return switch (method) {
-            case "tools/list" -> listPayload(!tools.isEmpty(), "tools", "tools", wireTools());
-            case "resources/list" -> listPayload(hasResources(), "resources", "resources", wireResources());
-            case "resources/templates/list" -> listPayload(hasResources(), "resources", "resourceTemplates", wireTemplates());
-            case "prompts/list" -> listPayload(!prompts.isEmpty(), "prompts", "prompts", wirePrompts());
+            case "tools/list" -> listPayload(!tools.isEmpty(), modern, "tools", "tools", wireTools());
+            case "resources/list" -> listPayload(hasResources(), modern, "resources", "resources", wireResources());
+            case "resources/templates/list" -> listPayload(hasResources(), modern, "resources", "resourceTemplates", wireTemplates());
+            case "prompts/list" -> listPayload(!prompts.isEmpty(), modern, "prompts", "prompts", wirePrompts());
             default -> throw new RpcFault(-32601, "Method not found: unknown method '" + method + "'", null);
         };
     }
 
-    private Map<String, Object> handleInitialize() {
+    private Map<String, Object> handleInitialize(Map<String, Object> params) {
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("protocolVersion", revision);
+        out.put("protocolVersion", handshakeRevision(params.get("protocolVersion")));
         out.put("capabilities", derivedCapabilities());
         out.put("serverInfo", serverInfoMap());
         if (!instructions.isEmpty()) {
             out.put("instructions", instructions);
         }
         return out;
+    }
+
+    /** A handshake server's own revision; on a dual-era one the requested or newest handshake one. */
+    private String handshakeRevision(Object requested) {
+        if (!stateless()) return revision;
+        boolean known = requested instanceof String v && REVISION_SET.contains(v) && !REVISION_2026_07_28.equals(v);
+        return known ? (String) requested : REVISION_2025_11_25;
     }
 
     private Map<String, Object> handleDiscover() {
@@ -352,13 +362,12 @@ public final class McpServer {
     }
 
     private Map<String, Object> listPayload(
-            boolean enabled, String capName, String field, List<Map<String, Object>> items) throws RpcFault {
+            boolean enabled, boolean modern, String capName, String field, List<Map<String, Object>> items)
+            throws RpcFault {
         requireCapability(enabled, capName);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put(field, items);
-        if (REVISION_2026_07_28.equals(revision)) {
-            cacheHints.applyToListResult(out);
-        }
+        if (modern) cacheHints.applyToListResult(out);
         return out;
     }
 
@@ -383,12 +392,12 @@ public final class McpServer {
         }
     }
 
-    private Map<String, Object> handleResourcesRead(Map<String, Object> params) throws RpcFault {
+    private Map<String, Object> handleResourcesRead(Map<String, Object> params, boolean modern) throws RpcFault {
         requireCapability(hasResources(), "resources");
         String uri = requiredParamString(params, "uri");
         CatalogEntries.RegisteredResource reg = resources.get(uri);
         if (reg == null) {
-            int code = REVISION_2026_07_28.equals(revision) ? -32602 : -32002;
+            int code = modern ? -32602 : -32002;
             throw new RpcFault(code, "Resource not found; call resources/list for available URIs", Map.of("uri", uri));
         }
         try {
@@ -399,7 +408,7 @@ public final class McpServer {
             item.put("text", body == null ? "" : body);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("contents", List.of(item));
-            if (stateless()) cacheHints.applyToListResult(out);
+            if (modern) cacheHints.applyToListResult(out);
             return out;
         } catch (Exception ex) {
             throw new RpcFault(-32603, "Failed to read resource", null);

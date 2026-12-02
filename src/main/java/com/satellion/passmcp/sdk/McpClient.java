@@ -238,17 +238,19 @@ public final class McpClient {
 
     /**
      * Adds the {@code 2026-07-28} request {@code _meta} (protocol version and client capabilities)
-     * that a stateless server requires on every request; caller-supplied {@code _meta} keys win.
+     * that a stateless server requires on every request, and on {@code server/discover}, which only
+     * {@code 2026-07-28} defines, even after a handshake; caller-supplied {@code _meta} keys win.
      */
     private Map<String, Object> withRequestMeta(String method, Map<String, Object> params) {
-        if (!McpServer.REVISION_2026_07_28.equals(negotiatedRevision) || "initialize".equals(method)) {
+        boolean discover = "server/discover".equals(method);
+        if (!discover && (!McpServer.REVISION_2026_07_28.equals(negotiatedRevision) || "initialize".equals(method))) {
             return params;
         }
         Map<String, Object> meta = new LinkedHashMap<>();
         if (params.get("_meta") instanceof Map<?, ?> existing) {
             meta.putAll(Json.asObject(existing, "_meta"));
         }
-        meta.putIfAbsent("io.modelcontextprotocol/protocolVersion", negotiatedRevision);
+        meta.putIfAbsent("io.modelcontextprotocol/protocolVersion", McpServer.REVISION_2026_07_28);
         meta.putIfAbsent("io.modelcontextprotocol/clientCapabilities", Map.of());
         Map<String, Object> out = new LinkedHashMap<>(params);
         out.put("_meta", meta);
