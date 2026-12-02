@@ -225,32 +225,32 @@ public final class McpServer {
         try {
             parsed = Json.parse(raw);
         } catch (IllegalArgumentException ex) {
-            return errorResponse(null, -32700, "Parse error: invalid JSON payload", null);
+            return RpcEnvelope.errorResponse(null, -32700, "Parse error: invalid JSON payload", null);
         }
         if (!(parsed instanceof Map<?, ?>)) {
-            return errorResponse(null, -32600, "Invalid Request: expected JSON object", null);
+            return RpcEnvelope.errorResponse(null, -32600, "Invalid Request: expected JSON object", null);
         }
         return handleEnvelope(Json.asObject(parsed, "request"));
     }
 
     private String handleEnvelope(Map<String, Object> req) {
-        Object id = sanitizeId(req.get("id"));
+        Object id = RpcEnvelope.sanitizeId(req.get("id"));
         String method = validRpcMethod(req);
         if (method == null) {
-            return errorResponse(id, -32600, "Invalid Request: jsonrpc must be '2.0' with non-empty method", null);
+            return RpcEnvelope.errorResponse(id, -32600, "Invalid Request: jsonrpc must be '2.0' with non-empty method", null);
         }
         if (!req.containsKey("id")) {
             return "";
         }
         Map<String, Object> params = extractParams(req.get("params"));
         if (params == null) {
-            return errorResponse(id, -32602, "Invalid params: expected JSON object", null);
+            return RpcEnvelope.errorResponse(id, -32602, "Invalid params: expected JSON object", null);
         }
         try {
-            return resultResponse(id, dispatchMethod(method, params));
+            return RpcEnvelope.resultResponse(id, dispatchMethod(method, params));
         } catch (RpcFault fault) {
             Map<String, Object> data = fault.dataJson == null ? null : Json.parseObject(fault.dataJson);
-            return errorResponse(id, fault.code, fault.getMessage(), data);
+            return RpcEnvelope.errorResponse(id, fault.code, fault.getMessage(), data);
         }
     }
 
@@ -467,29 +467,5 @@ public final class McpServer {
         if (structured != null) res.put("structuredContent", structured);
         res.put("isError", Boolean.valueOf(isError));
         return res;
-    }
-
-    private static Object sanitizeId(Object rawId) {
-        return (rawId instanceof String || rawId instanceof Number) ? rawId : null;
-    }
-
-    private static String resultResponse(Object id, Object result) {
-        Map<String, Object> env = new LinkedHashMap<>();
-        env.put("jsonrpc", "2.0");
-        env.put("id", id);
-        env.put("result", result);
-        return Json.stringify(env);
-    }
-
-    private static String errorResponse(Object id, int code, String message, Map<String, Object> data) {
-        Map<String, Object> err = new LinkedHashMap<>();
-        err.put("code", Integer.valueOf(code));
-        err.put("message", message);
-        if (data != null) err.put("data", data);
-        Map<String, Object> env = new LinkedHashMap<>();
-        env.put("jsonrpc", "2.0");
-        env.put("id", id);
-        env.put("error", err);
-        return Json.stringify(env);
     }
 }
