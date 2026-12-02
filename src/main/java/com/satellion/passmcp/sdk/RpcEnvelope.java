@@ -25,6 +25,14 @@ final class RpcEnvelope {
         return Json.stringify(env);
     }
 
+    /** Returns {@code result} led by the {@code 2026-07-28} {@code "resultType": "complete"} field. */
+    static Map<String, Object> completeResult(Map<String, Object> result) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("resultType", "complete");
+        out.putAll(result);
+        return out;
+    }
+
     static String errorResponse(Object id, int code, String message, Map<String, Object> data) {
         Map<String, Object> err = new LinkedHashMap<>();
         err.put("code", Integer.valueOf(code));

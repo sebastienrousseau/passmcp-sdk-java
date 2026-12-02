@@ -247,7 +247,8 @@ public final class McpServer {
             return RpcEnvelope.errorResponse(id, -32602, "Invalid params: expected JSON object", null);
         }
         try {
-            return RpcEnvelope.resultResponse(id, dispatchMethod(method, params));
+            Map<String, Object> result = dispatchMethod(method, params);
+            return RpcEnvelope.resultResponse(id, stateless() ? RpcEnvelope.completeResult(result) : result);
         } catch (RpcFault fault) {
             Map<String, Object> data = fault.dataJson == null ? null : Json.parseObject(fault.dataJson);
             return RpcEnvelope.errorResponse(id, fault.code, fault.getMessage(), data);
@@ -259,7 +260,11 @@ public final class McpServer {
         return (req.get("method") instanceof String m && !m.isEmpty()) ? m : null;
     }
 
-    private Object dispatchMethod(String method, Map<String, Object> params) throws RpcFault {
+    private boolean stateless() {
+        return REVISION_2026_07_28.equals(revision);
+    }
+
+    private Map<String, Object> dispatchMethod(String method, Map<String, Object> params) throws RpcFault {
         return switch (method) {
             case "initialize" -> handleInitialize();
             case "ping" -> Map.of();
@@ -271,7 +276,7 @@ public final class McpServer {
         };
     }
 
-    private Object dispatchListMethod(String method) throws RpcFault {
+    private Map<String, Object> dispatchListMethod(String method) throws RpcFault {
         return switch (method) {
             case "tools/list" -> listPayload(!tools.isEmpty(), "tools", "tools", wireTools());
             case "resources/list" -> listPayload(hasResources(), "resources", "resources", wireResources());
@@ -294,7 +299,6 @@ public final class McpServer {
 
     private Map<String, Object> handleDiscover() {
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("resultType", "discover");
         out.put("protocolVersion", revision);
         out.put("supportedVersions", SUPPORTED_REVISIONS);
         out.put("serverInfo", serverInfoMap());
@@ -323,9 +327,6 @@ public final class McpServer {
             boolean enabled, String capName, String field, List<Map<String, Object>> items) throws RpcFault {
         requireCapability(enabled, capName);
         Map<String, Object> out = new LinkedHashMap<>();
-        if (REVISION_2026_07_28.equals(revision)) {
-            out.put("resultType", "complete");
-        }
         out.put(field, items);
         if (REVISION_2026_07_28.equals(revision)) {
             cacheHints.applyToListResult(out);

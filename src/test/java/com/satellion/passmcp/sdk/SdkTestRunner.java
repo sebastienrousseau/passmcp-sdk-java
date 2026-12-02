@@ -47,7 +47,8 @@ public final class SdkTestRunner {
         testOriginGuardAndNotifications();
         testClientPolicyAndPrompts();
         int phase2 = Phase2TestSuite.runAll();
-        return 9 + phase2;
+        int rev2026 = Revision2026TestSuite.runAll();
+        return 9 + phase2 + rev2026;
     }
 
     private static void testJsonRoundTripAndBounds() {

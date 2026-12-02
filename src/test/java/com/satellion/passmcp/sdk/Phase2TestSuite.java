@@ -56,7 +56,7 @@ public final class Phase2TestSuite {
             Map<String, Object> init = client.initialize();
             check("2026-07-28".equals(init.get("protocolVersion")), "stdio in-memory initialize");
             Map<String, Object> disc = client.discover();
-            check("discover".equals(disc.get("resultType")), "discover resultType");
+            check("complete".equals(disc.get("resultType")), "discover resultType");
             Map<String, Object> meta = Json.asObject(disc.get("_meta"), "_meta");
             Map<String, Object> info = Json.asObject(meta.get("io.modelcontextprotocol/serverInfo"), "serverInfo");
             check("demo".equals(info.get("name")), "discover _meta serverInfo");
@@ -81,7 +81,7 @@ public final class Phase2TestSuite {
                     List.of(javaBin, "-cp", "target/classes:target/example-classes", "StdioServerExample"))) {
                 McpClient client = new McpClient(ex);
                 Map<String, Object> disc = client.discover();
-                check("discover".equals(disc.get("resultType")), "StdioServerExample discover");
+                check("complete".equals(disc.get("resultType")), "StdioServerExample discover");
                 String out = client.callTool("inspect_target", Map.of("endpoint", "https://example.com/mcp"));
                 check(out.contains("https://example.com/mcp"), "StdioServerExample inspect_target");
             }
