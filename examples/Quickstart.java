@@ -27,7 +27,7 @@ public final class Quickstart {
      * @throws Exception if verification fails
      */
     public static void main(String[] args) throws Exception {
-        var srv = new McpServer("billing", "0.0.10")
+        var srv = new McpServer("billing", "0.0.11")
                 .setCacheHints(CacheHints.publicScope(30_000L))
                 .setOriginGuard(new OriginGuard(List.of("https://console.example.com")));
         srv.registerTool(Tool.readOnly("health", "Read-only health probe"), callArgs -> "ok");
