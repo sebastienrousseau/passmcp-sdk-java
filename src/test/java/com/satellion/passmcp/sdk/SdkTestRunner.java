@@ -211,7 +211,9 @@ public final class SdkTestRunner {
 
         OriginGuard guard = new OriginGuard(List.of("https://app.example.com/"));
         McpServer srv = new McpServer("http-srv", "0.0.10").setOriginGuard(guard);
-        String pingReq = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}";
+        String pingReq = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{"
+                + "\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\","
+                + "\"io.modelcontextprotocol/clientCapabilities\":{}}}}";
         String initNote = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}";
 
         check(srv.handleHttp(null, pingReq).status() == 200, "absent Origin allowed");

@@ -87,6 +87,7 @@ public final class McpServer {
     private final Map<String, CatalogEntries.RegisteredResource> resources = new LinkedHashMap<>();
     private final List<CatalogEntries.ResourceTemplate> templates = new ArrayList<>();
     private final Map<String, CatalogEntries.RegisteredPrompt> prompts = new LinkedHashMap<>();
+    private volatile boolean handshakeOpened;
 
     /** Creates an MCP server targeting the default {@code 2026-07-28} revision. */
     public McpServer(String name, String version) {
@@ -219,19 +220,31 @@ public final class McpServer {
         if (response.isEmpty()) {
             return new HttpReply(202, "");
         }
-        return new HttpReply(RpcEnvelope.isMissingMetaReply(response) ? 400 : 200, response);
-    }
-
-    /** Dispatches a single JSON-RPC 2.0 request or notification string. */
-    public String handleJson(String raw) {
-        return handleJson(raw, false);
+        return new HttpReply(RpcEnvelope.isRefusalReply(response) ? 400 : 200, response);
     }
 
     /**
-     * Dispatches a request; {@code statelessTransport} marks one the transport already knows is
-     * {@code 2026-07-28} (for example from its {@code MCP-Protocol-Version} header).
+     * Dispatches one JSON-RPC 2.0 message from a single-client channel such as stdio. On
+     * {@code 2026-07-28} a request without {@code _meta} is served as handshake-era only after
+     * the client opened with {@code initialize}; before that it gets {@code -32602}.
      */
+    public String handleJson(String raw) {
+        return dispatchRaw(raw, Framing.PIPE);
+    }
+
+    /** Dispatches an HTTP request; {@code false} means its header named a handshake revision. */
     String handleJson(String raw, boolean statelessTransport) {
+        return dispatchRaw(raw, statelessTransport ? Framing.HTTP_MODERN : Framing.HTTP_HANDSHAKE);
+    }
+
+    /** How a request arrived, which decides whether a bare request is handshake-era. */
+    private enum Framing { PIPE, HTTP_MODERN, HTTP_HANDSHAKE }
+
+    static List<String> supportedRevisions() { return SUPPORTED_REVISIONS; }
+
+    static boolean isSupportedRevision(String candidate) { return REVISION_SET.contains(candidate); }
+
+    private String dispatchRaw(String raw, Framing framing) {
         Object parsed;
         try {
             parsed = Json.parse(raw);
@@ -241,28 +254,29 @@ public final class McpServer {
         if (!(parsed instanceof Map<?, ?>)) {
             return RpcEnvelope.errorResponse(null, -32600, "Invalid Request: expected JSON object", null);
         }
-        return handleEnvelope(Json.asObject(parsed, "request"), statelessTransport);
+        return handleEnvelope(Json.asObject(parsed, "request"), framing);
     }
 
-    private String handleEnvelope(Map<String, Object> req, boolean statelessTransport) {
+    private String handleEnvelope(Map<String, Object> req, Framing framing) {
         Object id = RpcEnvelope.sanitizeId(req.get("id"));
-        String method = validRpcMethod(req);
+        String method = RpcEnvelope.validRpcMethod(req);
         if (method == null) {
             return RpcEnvelope.errorResponse(id, -32600, "Invalid Request: jsonrpc must be '2.0' with non-empty method", null);
         }
         if (!req.containsKey("id")) {
             return "";
         }
-        Map<String, Object> params = extractParams(req.get("params"));
+        Map<String, Object> params = RpcEnvelope.extractParams(req.get("params"));
         if (params == null) {
             return RpcEnvelope.errorResponse(id, -32602, "Invalid params: expected JSON object", null);
         }
-        if (stateless() && RpcEnvelope.requiresRequestMeta(method, params, statelessTransport)
-                && !RpcEnvelope.hasRequestMeta(params)) {
-            return RpcEnvelope.errorResponse(id, -32602, RpcEnvelope.MISSING_META_MESSAGE, null);
+        String refusal = stateless() ? RpcEnvelope.statelessRefusal(id, method, params, bareIsModern(framing)) : null;
+        if (refusal != null) {
+            return refusal;
         }
         try {
             Map<String, Object> result = dispatchMethod(method, params);
+            handshakeOpened |= framing == Framing.PIPE && "initialize".equals(method);
             return RpcEnvelope.resultResponse(id, stateless() ? RpcEnvelope.completeResult(result, serverInfoMap()) : result);
         } catch (RpcFault fault) {
             Map<String, Object> data = fault.dataJson == null ? null : Json.parseObject(fault.dataJson);
@@ -270,9 +284,8 @@ public final class McpServer {
         }
     }
 
-    private static String validRpcMethod(Map<String, Object> req) {
-        if (!"2.0".equals(req.get("jsonrpc"))) return null;
-        return (req.get("method") instanceof String m && !m.isEmpty()) ? m : null;
+    private boolean bareIsModern(Framing framing) {
+        return framing == Framing.HTTP_MODERN || (framing == Framing.PIPE && !handshakeOpened);
     }
 
     private boolean stateless() {
@@ -363,10 +376,10 @@ public final class McpServer {
         }
         try {
             Tool.Result output = reg.handler().invoke(args);
-            return toolContentResult(output.text(), output.structuredContent(), false);
+            return RpcEnvelope.toolContentResult(output.text(), output.structuredContent(), false);
         } catch (Exception ex) {
             String msg = ex.getMessage() == null ? "Tool execution failed; check input parameters" : ex.getMessage();
-            return toolContentResult(msg, null, true);
+            return RpcEnvelope.toolContentResult(msg, null, true);
         }
     }
 
@@ -466,25 +479,11 @@ public final class McpServer {
         return s;
     }
 
-    private static Map<String, Object> extractParams(Object raw) {
-        if (raw == null) return Map.of();
-        return raw instanceof Map<?, ?> ? Json.asObject(raw, "params") : null;
-    }
-
     private static Map<String, Object> extractObjectOrEmpty(Object raw) throws RpcFault {
         if (raw == null) return Map.of();
         if (!(raw instanceof Map<?, ?>)) {
             throw new RpcFault(-32602, "Invalid params: arguments must be a JSON object", null);
         }
         return Json.asObject(raw, "arguments");
-    }
-
-    private static Map<String, Object> toolContentResult(
-            String text, Map<String, Object> structured, boolean isError) {
-        Map<String, Object> res = new LinkedHashMap<>();
-        res.put("content", List.of(Map.of("type", "text", "text", text)));
-        if (structured != null) res.put("structuredContent", structured);
-        res.put("isError", Boolean.valueOf(isError));
-        return res;
     }
 }

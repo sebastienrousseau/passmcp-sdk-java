@@ -112,8 +112,11 @@ public final class Phase2TestSuite {
         HttpProcessor.HttpResponse badJson = proc.handle(new HttpProcessor.HttpRequest("POST", "/mcp", authHdr, "{bad"));
         check(badJson.status() == 400 && badJson.body().contains("-32700"), "malformed JSON -> 400 -32700");
 
+        Map<String, String> modernHdr = Map.of(
+                "Authorization", "Bearer secret-tok",
+                "MCP-Protocol-Version", "2026-07-28");
         HttpProcessor.HttpResponse note = proc.handle(new HttpProcessor.HttpRequest(
-                "POST", "/mcp", authHdr, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"));
+                "POST", "/mcp", modernHdr, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"));
         check(note.status() == 202 && note.body().isEmpty(), "notification -> 202 empty body");
 
         Map<String, String> mismatchHdr = Map.of(
@@ -125,7 +128,7 @@ public final class Phase2TestSuite {
         check(mismatch.status() == 400 && mismatch.body().contains("-32020"), "MCP-Method mismatch -> 400 -32020");
 
         HttpProcessor.HttpResponse unknown = proc.handle(new HttpProcessor.HttpRequest(
-                "POST", "/mcp", authHdr, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"sampling/createMessage\","
+                "POST", "/mcp", modernHdr, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"sampling/createMessage\","
                 + "\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\","
                 + "\"io.modelcontextprotocol/clientCapabilities\":{}}}}"));
         check(unknown.status() == 404 && unknown.body().contains("-32601"), "stateless -32601 -> 404");

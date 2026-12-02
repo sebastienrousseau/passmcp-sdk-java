@@ -27,9 +27,19 @@ release stream with its first signed tag.
 - **Requests missing their `2026-07-28` `_meta` are refused**: a request whose
   `params._meta` lacks `io.modelcontextprotocol/protocolVersion` or
   `io.modelcontextprotocol/clientCapabilities` gets `-32602`, and HTTP `400`
-  from `HttpProcessor` and `McpServer.handleHttp`. `initialize`, bare stdio
-  requests and requests under an older `MCP-Protocol-Version` are still
-  answered as handshake-revision traffic.
+  from `HttpProcessor` and `McpServer.handleHttp`. `initialize` and requests
+  under an older `MCP-Protocol-Version` are still answered as
+  handshake-revision traffic.
+- **A bare stdio request is handshake-era only after `initialize`**: a dual-era
+  server selects the older semantics from how the client opens, so a request
+  without `_meta` from a client that never sent `initialize` now gets `-32602`
+  instead of being served.
+- **`MCP-Protocol-Version` is validated**: `HttpProcessor` answers an
+  unsupported value with HTTP `400` and `UnsupportedProtocolVersionError`
+  (`-32022`, `data.supported` and `data.requested`), and on `2026-07-28` a
+  missing header (except on `initialize`) or one that disagrees with the
+  body's `_meta` protocol version with `400` and `HeaderMismatch` (`-32020`).
+  A `_meta` naming an unsupported revision gets `-32022` on every transport.
 - **`McpClient` sends the required request `_meta`** on `2026-07-28`, so it is
   accepted by conforming servers, including this SDK's.
 - **`resultType` is `"complete"` on every `2026-07-28` result**. `server/discover`

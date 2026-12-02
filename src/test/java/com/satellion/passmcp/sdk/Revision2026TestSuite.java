@@ -23,7 +23,10 @@ public final class Revision2026TestSuite {
         testClientSendsRequestMeta();
         testMissingRequestMetaRejected();
         testMissingRequestMetaOverHttp();
-        return 6;
+        testBareRequestNeedsInitializeOnPipe();
+        testUnsupportedMetaVersionRejected();
+        testProtocolVersionHeaderValidated();
+        return 9;
     }
 
     private static void testResultTypeOnEveryResult() {
@@ -128,6 +131,57 @@ public final class Revision2026TestSuite {
         check(older.status() == 200 && isResult(older.body()), "2025-11-25 request without _meta answered");
         McpServer.HttpReply simple = srv.handleHttp(null, request("server/discover", "{}"));
         check(simple.status() == 400, "handleHttp 400 for server/discover with no _meta (got " + simple.status() + ")");
+    }
+
+    private static void testBareRequestNeedsInitializeOnPipe() {
+        McpServer srv = catalogServer();
+        expectCode(srv.handleJson(request("tools/list", "{}")), -32602,
+                "bare request before any initialize");
+        check(isResult(srv.handleJson(request("initialize", "{\"protocolVersion\":\"2025-11-25\"}"))),
+                "initialize opens the handshake era");
+        check(isResult(srv.handleJson(request("tools/list", "{}"))), "bare request after initialize answered");
+    }
+
+    private static void testUnsupportedMetaVersionRejected() {
+        McpServer srv = catalogServer();
+        String reply = srv.handleJson(request("tools/list",
+                "{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"1999-01-01\"," + CC + "}}"));
+        expectUnsupported(reply, "1999-01-01", "_meta naming an unknown revision");
+    }
+
+    private static void testProtocolVersionHeaderValidated() {
+        HttpProcessor proc = new HttpProcessor(catalogServer());
+        String full = "{\"_meta\":{" + PV + "," + CC + "}}";
+        HttpProcessor.HttpResponse missing = post(proc, Map.of(), request("tools/list", full));
+        check(missing.status() == 400, "HTTP 400 for a missing MCP-Protocol-Version (got " + missing.status() + ")");
+        expectCode(missing.body(), -32020, "missing MCP-Protocol-Version");
+        HttpProcessor.HttpResponse init = post(proc, Map.of(),
+                request("initialize", "{\"protocolVersion\":\"2025-11-25\"}"));
+        check(init.status() == 200 && isResult(init.body()), "initialize opens without the header");
+        HttpProcessor.HttpResponse bogus = post(proc, Map.of("MCP-Protocol-Version", "1999-01-01"),
+                request("tools/list", full));
+        check(bogus.status() == 400, "HTTP 400 for an unsupported MCP-Protocol-Version (got " + bogus.status() + ")");
+        expectUnsupported(bogus.body(), "1999-01-01", "unsupported MCP-Protocol-Version");
+        HttpProcessor.HttpResponse differs = post(proc, Map.of("MCP-Protocol-Version", "2025-11-25"),
+                request("tools/list", full));
+        check(differs.status() == 400, "HTTP 400 when the header and _meta disagree (got " + differs.status() + ")");
+        expectCode(differs.body(), -32020, "header and _meta disagree");
+        McpServer legacy = new McpServer("legacy", "0.0.11", McpServer.REVISION_2025_11_25);
+        HttpProcessor.HttpResponse oldBogus = post(new HttpProcessor(legacy),
+                Map.of("MCP-Protocol-Version", "1999-01-01"), request("ping", "{}"));
+        check(oldBogus.status() == 400, "handshake server rejects an unsupported header (got " + oldBogus.status() + ")");
+    }
+
+    private static HttpProcessor.HttpResponse post(HttpProcessor proc, Map<String, String> headers, String body) {
+        return proc.handle(new HttpProcessor.HttpRequest("POST", "/mcp", headers, body));
+    }
+
+    private static void expectUnsupported(String reply, String requested, String label) {
+        expectCode(reply, -32022, label);
+        Map<String, Object> err = Json.asObject(Json.parseObject(reply).get("error"), "error");
+        check(err.get("data") instanceof Map<?, ?> d && requested.equals(d.get("requested"))
+                && d.get("supported") instanceof List<?> l && l.contains("2026-07-28"),
+                label + ": data names supported and requested, got " + reply);
     }
 
     private static String request(String method, String paramsJson) {

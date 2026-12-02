@@ -4,6 +4,7 @@
 package com.satellion.passmcp.sdk;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -20,16 +21,44 @@ final class RpcEnvelope {
 
     /**
      * Whether a request on a {@code 2026-07-28} server is held to the request {@code _meta} rule.
-     * A request that names either key, any {@code server/discover}, and every request on a
-     * stateless transport is; a bare request on a pipe is a handshake-revision request, and
-     * {@code initialize} is the handshake itself.
+     * A request that names either key and any {@code server/discover} is; {@code initialize} is
+     * the handshake itself and never is; any other request is when {@code bareIsModern}, which
+     * the server sets unless the client has opened the handshake era with {@code initialize}.
      */
-    static boolean requiresRequestMeta(String method, Map<String, Object> params, boolean statelessTransport) {
+    static boolean requiresRequestMeta(String method, Map<String, Object> params, boolean bareIsModern) {
         Map<String, Object> meta = metaOf(params);
         if (meta.containsKey(PROTOCOL_VERSION_KEY) || meta.containsKey(CLIENT_CAPABILITIES_KEY)) {
             return true;
         }
-        return !"initialize".equals(method) && (statelessTransport || "server/discover".equals(method));
+        return !"initialize".equals(method) && (bareIsModern || "server/discover".equals(method));
+    }
+
+    /**
+     * The {@code 2026-07-28} refusal for a request missing its {@code _meta} ({@code -32602}) or
+     * naming a revision this SDK does not implement ({@code -32022}), or {@code null}.
+     */
+    static String statelessRefusal(Object id, String method, Map<String, Object> params, boolean bareIsModern) {
+        if (requiresRequestMeta(method, params, bareIsModern) && !hasRequestMeta(params)) {
+            return errorResponse(id, -32602, MISSING_META_MESSAGE, null);
+        }
+        String requested = metaProtocolVersion(params);
+        if (requested != null && !McpServer.isSupportedRevision(requested)) {
+            return unsupportedVersion(id, requested, McpServer.supportedRevisions());
+        }
+        return null;
+    }
+
+    /** The {@code _meta} protocol version string of {@code params}, or {@code null}. */
+    static String metaProtocolVersion(Map<String, Object> params) {
+        return metaOf(params).get(PROTOCOL_VERSION_KEY) instanceof String v ? v : null;
+    }
+
+    /** The {@code -32022} {@code UnsupportedProtocolVersionError} naming what is supported. */
+    static String unsupportedVersion(Object id, String requested, List<String> supported) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("supported", supported);
+        data.put("requested", requested);
+        return errorResponse(id, -32022, "Unsupported protocol version", data);
     }
 
     /** Whether {@code params._meta} carries a protocol version string and a client capabilities object. */
@@ -46,6 +75,15 @@ final class RpcEnvelope {
         }
         return err.get("code") instanceof Number code && code.intValue() == -32602
                 && MISSING_META_MESSAGE.equals(err.get("message"));
+    }
+
+    /** Whether {@code reply} refuses the request's envelope, which HTTP answers with {@code 400}. */
+    static boolean isRefusalReply(String reply) {
+        if (isMissingMetaReply(reply)) {
+            return true;
+        }
+        return Json.parseObject(reply).get("error") instanceof Map<?, ?> err
+                && err.get("code") instanceof Number code && code.intValue() == -32022;
     }
 
     private static Map<String, Object> metaOf(Map<String, Object> params) {
@@ -91,5 +129,24 @@ final class RpcEnvelope {
         env.put("id", id);
         env.put("error", err);
         return Json.stringify(env);
+    }
+
+    static Map<String, Object> extractParams(Object raw) {
+        if (raw == null) return Map.of();
+        return raw instanceof Map<?, ?> ? Json.asObject(raw, "params") : null;
+    }
+
+    static Map<String, Object> toolContentResult(
+            String text, Map<String, Object> structured, boolean isError) {
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("content", List.of(Map.of("type", "text", "text", text)));
+        if (structured != null) res.put("structuredContent", structured);
+        res.put("isError", Boolean.valueOf(isError));
+        return res;
+    }
+
+    static String validRpcMethod(Map<String, Object> req) {
+        if (!"2.0".equals(req.get("jsonrpc"))) return null;
+        return (req.get("method") instanceof String m && !m.isEmpty()) ? m : null;
     }
 }
