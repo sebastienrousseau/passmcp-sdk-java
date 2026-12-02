@@ -18,6 +18,9 @@ release stream with its first signed tag.
 
 - **`_meta["io.modelcontextprotocol/serverInfo"]` on every `2026-07-28`
   result**, merged with any existing `_meta` (list cache hints are kept).
+- **Release source archive with SLSA build provenance**: each release attaches
+  `passmcp-sdk-java-<version>.tar.gz` and its `.intoto.jsonl` bundle; verify
+  with `gh attestation verify <archive> --owner sebastienrousseau`.
 
 ### Fixed
 
