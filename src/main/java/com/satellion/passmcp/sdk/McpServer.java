@@ -127,7 +127,7 @@ public final class McpServer {
         return this;
     }
 
-    /** Configures SEP-2549 cache hints emitted on {@code 2026-07-28} list responses. */
+    /** Configures SEP-2549 cache hints emitted on {@code 2026-07-28} list and {@code resources/read} responses. */
     public McpServer setCacheHints(CacheHints cacheHints) {
         this.cacheHints = Objects.requireNonNull(cacheHints, "cacheHints");
         return this;
@@ -369,7 +369,10 @@ public final class McpServer {
             item.put("uri", reg.uri());
             item.put("mimeType", reg.mimeType());
             item.put("text", body == null ? "" : body);
-            return Map.of("contents", List.of(item));
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("contents", List.of(item));
+            if (stateless()) cacheHints.applyToListResult(out);
+            return out;
         } catch (Exception ex) {
             throw new RpcFault(-32603, "Failed to read resource", null);
         }

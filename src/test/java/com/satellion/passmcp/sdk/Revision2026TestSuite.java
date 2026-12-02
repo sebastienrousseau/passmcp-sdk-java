@@ -16,7 +16,8 @@ public final class Revision2026TestSuite {
     /** Executes every suite and returns the number of suites completed. */
     public static int runAll() {
         testResultTypeOnEveryResult();
-        return 1;
+        testResourceReadCacheHints();
+        return 2;
     }
 
     private static void testResultTypeOnEveryResult() {
@@ -31,6 +32,14 @@ public final class Revision2026TestSuite {
             Object type = client.rpc(call.getKey(), call.getValue()).get("resultType");
             check("complete".equals(type), call.getKey() + " resultType is \"complete\" (got " + type + ")");
         }
+    }
+
+    private static void testResourceReadCacheHints() {
+        McpClient client = McpClient.forServer(catalogServer());
+        Map<String, Object> res = client.rpc("resources/read", Map.of("uri", "mcp://r/1"));
+        check(res.containsKey("ttlMs") && res.containsKey("cacheScope"), "resources/read carries ttlMs and cacheScope");
+        CacheHints hints = CacheHints.fromResult(res);
+        check(hints.ttlMs() == 15_000L && "public".equals(hints.cacheScope()), "resources/read SEP-2549 values");
     }
 
     static McpServer catalogServer() {
