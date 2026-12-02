@@ -27,7 +27,8 @@ public final class Revision2026TestSuite {
         testUnsupportedMetaVersionRejected();
         testProtocolVersionHeaderValidated();
         testHandshakeResultsCarryNoModernFields();
-        return 10;
+        testHttpTransportSendsNegotiatedVersion();
+        return 11;
     }
 
     private static void testResultTypeOnEveryResult() {
@@ -190,6 +191,32 @@ public final class Revision2026TestSuite {
                 "handshake-era missing resource");
         Map<String, Object> modern = result(srv.handleJson(request("tools/list", "{\"_meta\":{" + PV + "," + CC + "}}")));
         check("complete".equals(modern.get("resultType")), "a 2026-07-28 request after initialize is still stateless");
+    }
+
+    private static void testHttpTransportSendsNegotiatedVersion() {
+        HttpProcessor proc = new HttpProcessor(catalogServer());
+        List<HttpProcessor.HttpRequest> seen = new ArrayList<>();
+        HttpTransport transport = new HttpTransport("/mcp", req -> {
+            seen.add(req);
+            return proc.handle(req);
+        });
+        McpClient client = new McpClient(transport);
+        client.initialize();
+        check(client.listTools().size() == 1, "tools/list over a handshake session");
+        check(seen.size() == 3, "initialize, notifications/initialized, tools/list sent (got " + seen.size() + ")");
+        check(seen.get(0).header("MCP-Protocol-Version") == null, "initialize carries no MCP-Protocol-Version");
+        for (HttpProcessor.HttpRequest later : seen.subList(1, 3)) {
+            check("2025-11-25".equals(later.header("MCP-Protocol-Version")),
+                    "after initialize the negotiated revision is sent, got " + later.header("MCP-Protocol-Version"));
+            check(later.header("MCP-Method") == null, "no 2026-07-28 mirrored headers on a handshake session");
+        }
+        seen.clear();
+        new McpClient(new HttpTransport("/mcp", req -> {
+            seen.add(req);
+            return proc.handle(req);
+        })).discover();
+        check("2026-07-28".equals(seen.get(0).header("MCP-Protocol-Version"))
+                && "server/discover".equals(seen.get(0).header("MCP-Method")), "a fresh client speaks 2026-07-28");
     }
 
     private static Map<String, Object> result(String reply) {

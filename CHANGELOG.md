@@ -51,6 +51,11 @@ release stream with its first signed tag.
   again, and `initialize` negotiates the client's requested handshake revision
   (or `2025-11-25`) instead of answering `2026-07-28`. `McpClient.discover()`
   sends the `2026-07-28` `_meta` even after a handshake.
+- **`HttpTransport` sends the negotiated revision**: `initialize` goes without
+  `MCP-Protocol-Version`, later requests carry the revision it negotiated (or
+  the body's `_meta` version), and the `2026-07-28` mirrored headers are sent
+  only on `2026-07-28` requests. `handshakeVersion()` reports the negotiated
+  revision.
 - **`McpClient` sends the required request `_meta`** on `2026-07-28`, so it is
   accepted by conforming servers, including this SDK's.
 - **`resultType` is `"complete"` on every `2026-07-28` result**. `server/discover`
