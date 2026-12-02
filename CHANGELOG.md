@@ -14,6 +14,26 @@ release stream with its first signed tag.
 
 ## [Unreleased]
 
+### Added
+
+- **`_meta["io.modelcontextprotocol/serverInfo"]` on every `2026-07-28`
+  result**, merged with any existing `_meta` (list cache hints are kept).
+
+### Fixed
+
+- **Requests missing their `2026-07-28` `_meta` are refused**: a request whose
+  `params._meta` lacks `io.modelcontextprotocol/protocolVersion` or
+  `io.modelcontextprotocol/clientCapabilities` gets `-32602`, and HTTP `400`
+  from `HttpProcessor` and `McpServer.handleHttp`. `initialize`, bare stdio
+  requests and requests under an older `MCP-Protocol-Version` are still
+  answered as handshake-revision traffic.
+- **`McpClient` sends the required request `_meta`** on `2026-07-28`, so it is
+  accepted by conforming servers, including this SDK's.
+- **`resultType` is `"complete"` on every `2026-07-28` result**. `server/discover`
+  answered `"discover"`, which no revision defines, and other results had none.
+- **`resources/read` carries SEP-2549 `ttlMs` and `cacheScope`** on `2026-07-28`,
+  as the list results already did.
+
 ## [0.0.10] - 2026-11-13
 
 ### Added
