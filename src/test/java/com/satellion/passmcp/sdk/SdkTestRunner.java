@@ -168,6 +168,9 @@ public final class SdkTestRunner {
         modern.registerResource("mcp://docs/readme", "readme", "text/plain", uri -> "hello");
         McpClient modernClient = McpClient.forServer(modern);
         check("hello".equals(modernClient.readResource("mcp://docs/readme")), "read registered resource");
+        modern.registerResource("mcp://docs/guide", "guide", "text/plain", uri -> "body of " + uri);
+        check("body of mcp://docs/guide".equals(modernClient.readResource("mcp://docs/guide")),
+                "resource reader receives the requested uri");
 
         McpClient.RpcException err2026 = expectRpcCode(
                 () -> modernClient.readResource("mcp://docs/missing"), -32602, "SEP-2164 -32602 on 2026-07-28");
@@ -237,10 +240,16 @@ public final class SdkTestRunner {
             mutationsRun.incrementAndGet();
             return "ran";
         });
+        Map<String, Object> echoSchema = Map.of(
+                "type", "object",
+                "properties", Map.of("text", Map.of("type", "string")));
+        srv.registerTool(Tool.readOnly("echo", "Echo text", echoSchema), args -> "echo " + args.get("text"));
         srv.registerPrompt("greet", "Greeting prompt", args -> "Hello " + args.getOrDefault("who", "world"));
 
         McpClient safeClient = McpClient.forServer(srv);
         check("green".equals(safeClient.callTool("status", Map.of())), "readOnly tool permitted");
+        check("echo mcp".equals(safeClient.callTool("echo", Map.of("text", "mcp"))),
+                "tool handler receives the call arguments");
         expectSecurity(() -> safeClient.callTool("drop", Map.of()), "mutating tool refused by default");
         expectSecurity(() -> safeClient.callTool("mystery", Map.of()), "unannotated tool refused by default");
         check(mutationsRun.get() == 0, "refused tools never invoked on server");
