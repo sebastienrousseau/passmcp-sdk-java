@@ -14,6 +14,8 @@ release stream with its first signed tag.
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-03
+
 ### Added
 
 - **`_meta["io.modelcontextprotocol/serverInfo"]` on every `2026-07-28`
